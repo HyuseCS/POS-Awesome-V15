@@ -5,7 +5,9 @@
 from __future__ import unicode_literals
 
 import frappe
-from frappe.utils import cstr, cint, add_to_date, get_datetime
+from frappe import _
+from frappe.utils import cstr, cint, add_to_date, get_datetime, flt
+from erpnext.stock.doctype.batch.batch import get_batch_qty
 from typing import List, Dict, Any
 import time
 import os
@@ -149,9 +151,7 @@ def set_batch_nos_for_bundels(doc, warehouse_field, throw=False):
         has_batch_no = frappe.db.get_value("Item", d.item_code, "has_batch_no")
         warehouse = d.get(warehouse_field, None)
         if has_batch_no and warehouse and qty > 0:
-            if not d.batch_no:
-                d.batch_no = get_batch_no(d.item_code, warehouse, qty, throw, d.serial_no)
-            else:
+            if d.batch_no:
                 batch_qty = get_batch_qty(batch_no=d.batch_no, warehouse=warehouse)
                 if flt(batch_qty, d.precision("qty")) < flt(qty, d.precision("qty")):
                     frappe.throw(
