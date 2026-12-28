@@ -91,8 +91,13 @@ describe("Navbar supervisor access", () => {
 		wrapper.unmount();
 	});
 
-	it("loads the cashiers when the server is online after an offline start with no prepared cashiers", async () => {
+	it.each([
+		{ prepared: [], signedIn: false },
+		{ prepared: ["backup@example.com"], signedIn: false },
+		{ prepared: ["backup@example.com"], signedIn: true },
+	])("asks the server for the cashier after an offline start only when nobody is signed in: %o", async ({ prepared, signedIn }) => {
 		vi.mocked(isOffline).mockReturnValue(true);
+		cacheOfflineCashiers("Main POS", prepared.map((user) => ({ user, full_name: "Backup Cashier", offline_access: { version: 1, iterations: 600_000, salt: "cached", iv: "cached", ciphertext: "cached", expires_at: Date.now() / 1000 + 3600 } })));
 		const wrapper = shallowMount(Navbar, {
 			props: { posProfile: { name: "Main POS" }, serverOnline: false },
 			global: {
@@ -102,12 +107,15 @@ describe("Navbar supervisor access", () => {
 		});
 		const store = useEmployeeStore();
 		await vi.waitFor(() => expect(store.terminalEmployeesLoadStatus).toBe("ready"));
-		expect(store.terminalEmployees).toEqual([]);
+		expect(store.terminalEmployees.map((row) => row.user)).toEqual(prepared);
+		expect(store.isLocked).toBe(true);
+		if (signedIn) store.applyOfflineCashier({ user: "backup@example.com", full_name: "Backup Cashier", token: "offline" });
 
 		vi.mocked(isOffline).mockReturnValue(false);
 		await wrapper.setProps({ serverOnline: true });
 
-		await vi.waitFor(() => expect(store.terminalEmployees.map((row) => row.user)).toEqual(["cashier@example.com"]));
+		await vi.waitFor(() => expect(store.isLocked).toBe(false));
+		expect(store.currentCashier?.user).toBe(signedIn ? "backup@example.com" : "cashier@example.com");
 		wrapper.unmount();
 	});
 

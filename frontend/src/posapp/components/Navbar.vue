@@ -361,8 +361,8 @@ export default {
 			immediate: true,
 		},
 		serverOnline(online) {
-			const { terminalEmployees, terminalEmployeesLoadStatus } = this.employeeStore;
-			if (online && terminalEmployeesLoadStatus === "ready" && !terminalEmployees.length) {
+			const { currentCashier, terminalEmployeesLoadStatus } = this.employeeStore;
+			if (online && terminalEmployeesLoadStatus === "ready" && !currentCashier) {
 				void this.fetchTerminalEmployees();
 			}
 		},
