@@ -109,12 +109,68 @@ export const useInvoiceStore = defineStore("invoice", () => {
 	const grossTotal = ref(0);
 	const discountTotal = ref(0);
 
+	const syncAddonLines = () => {
+		const lines: any[] = itemOrder.value
+			.map((id) => itemsData.get(id))
+			.filter(Boolean);
+		if (!lines.some((line) => line.posa_addon_of || line._has_addons)) {
+			return;
+		}
+
+		const mainLines: any[] = [];
+		const addonIdsByCup = new Map<string, string[]>();
+		let totalsChanged = false;
+
+		lines.forEach((line) => {
+			const cup: any = itemsData.get(line.posa_addon_of);
+			if (
+				!line.posa_addon_of ||
+				toNumber(line.qty) < 0 ||
+				toNumber(cup?.qty) < 0
+			) {
+				mainLines.push(line);
+				return;
+			}
+			if (!cup) {
+				itemsData.delete(line.posa_row_id);
+				totalsChanged = true;
+				return;
+			}
+			const qty = toNumber(cup.qty);
+			if (toNumber(line.qty) !== qty) {
+				line.qty = qty;
+				line.stock_qty = qty * (toNumber(line.conversion_factor) || 1);
+				line.amount = qty * toNumber(line.rate);
+				line.base_amount = qty * toNumber(line.base_rate ?? line.rate);
+				totalsChanged = true;
+			}
+			const addonIds = addonIdsByCup.get(cup.posa_row_id) || [];
+			addonIdsByCup.set(cup.posa_row_id, [...addonIds, line.posa_row_id]);
+		});
+
+		const order = mainLines.flatMap((line) => {
+			const addonIds = addonIdsByCup.get(line.posa_row_id) || [];
+			const hasAddons = addonIds.length > 0;
+			if (toNumber(line.qty) >= 0 && Boolean(line._has_addons) !== hasAddons) {
+				line._has_addons = hasAddons;
+			}
+			return [line.posa_row_id, ...addonIds];
+		});
+		if (order.join() !== itemOrder.value.join()) {
+			itemOrder.value = order;
+		}
+		if (totalsChanged) {
+			recalculateTotals();
+		}
+	};
+
 	/**
 	 * Bumps `metadata.changeVersion` and records `lastUpdated = Date.now()`.
 	 * Called after every state mutation so that watchers and downstream computed
 	 * properties can detect that the invoice has changed.
 	 */
 	const touch = () => {
+		syncAddonLines();
 		metadata.value = {
 			lastUpdated: Date.now(),
 			changeVersion: metadata.value.changeVersion + 1,
