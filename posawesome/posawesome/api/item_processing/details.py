@@ -223,11 +223,20 @@ def get_item_variants(pos_profile, parent_item_code, price_list=None, customer=N
     )
 
     if not items_data:
-        return {"variants": [], "attributes_meta": {}}
+        return {"variants": [], "attributes_meta": {}, "addons": []}
+
+    addons_data = []
+    if frappe.db.get_value("Item", parent_item_code, "posa_allow_addons"):
+        addons_data = frappe.get_all(
+            "Item",
+            filters={"item_group": "Add-ons", "disabled": 0, "is_sales_item": 1, "has_variants": 0},
+            fields=fields,
+            order_by="item_name asc",
+        )
 
     details = get_items_details(
         pos_profile_json,
-        json.dumps(items_data),
+        json.dumps(items_data + addons_data),
         price_list=price_list,
         customer=customer,
     )
@@ -241,6 +250,12 @@ def get_item_variants(pos_profile, parent_item_code, price_list=None, customer=N
         else:
             item.setdefault("item_barcode", [])
         result.append(item)
+
+    addons = []
+    for addon in addons_data:
+        addon.update(detail_map.get(addon["item_code"], {}))
+        if (addon.get("price_list_rate") or 0) > 0:
+            addons.append(addon)
 
     # --------------------------
     # Build attributes meta *and* per-item attribute list
@@ -263,11 +278,26 @@ def get_item_variants(pos_profile, parent_item_code, price_list=None, customer=N
 
     attributes_meta = {k: sorted(v) for k, v in attributes_meta.items()}
 
+    recipes: dict[str, set] = defaultdict(set)
+    if addons:
+        for row in frappe.get_all(
+            "Product Bundle Item",
+            filters={"parent": ["in", [d["item_code"] for d in result + addons]]},
+            fields=["parent", "item_code"],
+        ):
+            recipes[row.parent].add(row.item_code)
+
     for item in result:
         item["item_attributes"] = item_attr_map.get(item["item_code"], [])
+        is_plain = any(attr["attribute_value"] == "Plain" for attr in item["item_attributes"])
+        item["allowed_addons"] = [
+            addon["item_code"]
+            for addon in addons
+            if not is_plain and recipes[item["item_code"]].isdisjoint(recipes[addon["item_code"]])
+        ]
 
     # Ensure attributes_meta is always a dictionary
-    return {"variants": result, "attributes_meta": attributes_meta or {}}
+    return {"variants": result, "attributes_meta": attributes_meta or {}, "addons": addons}
 
 
 def get_item_optional_attributes(item_code):
