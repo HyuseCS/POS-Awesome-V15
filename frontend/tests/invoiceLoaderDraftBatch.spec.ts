@@ -196,6 +196,40 @@ describe("load_invoice draft batch preservation", () => {
 		expect(freeLine.auto_free_source).toBe("RULE-REWARD::FREE-ITEM");
 	});
 
+	it("marks a saved bundle line as not a stock item, and no other line", async () => {
+		const context: any = {
+			pos_profile: {},
+			clear_invoice: vi.fn(),
+			eventBus: { emit: vi.fn() },
+			invoiceTypes: ["Invoice", "Order", "Quotation"],
+			makeid: () => "ROW-1",
+			set_delivery_charges: vi.fn().mockResolvedValue(undefined),
+			formatDateForBackend: (value: string) => value,
+			delivery_charges: [],
+			toastStore: { show: vi.fn() },
+		};
+
+		await load_invoice(context, {
+			customer: "CUST-0001",
+			posting_date: "2026-04-12",
+			items: [
+				{ name: "LINE-1", item_code: "BUNDLE", qty: 1, actual_qty: 0 },
+				{ name: "LINE-2", item_code: "PART", qty: 1, actual_qty: 5 },
+				{ item_code: "UNSAVED", qty: 1, actual_qty: 5 },
+			],
+			packed_items: [
+				{ parent_detail_docname: "LINE-1", item_code: "PART", qty: 2 },
+				{ item_code: "PART", qty: 2 },
+			],
+		});
+
+		expect(context.items.map((item: any) => item.is_stock_item)).toEqual([
+			0,
+			undefined,
+			undefined,
+		]);
+	});
+
 	it("preserves the active exchange while reloading a replacement draft", async () => {
 		const clearInvoice = vi.fn();
 		const context: any = {
