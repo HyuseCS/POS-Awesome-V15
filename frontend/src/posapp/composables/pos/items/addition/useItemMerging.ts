@@ -1,5 +1,8 @@
 import _ from "lodash";
 
+export const neverMerges = (line: any) =>
+	Boolean(line?._addons || line?._has_addons || line?.posa_addon_of);
+
 export function useItemMerging() {
 	type MergeEntry = any;
 	type MergeContext = any;
@@ -8,6 +11,7 @@ export function useItemMerging() {
 		entry &&
 		!entry.posa_is_offer &&
 		!entry.posa_is_replace &&
+		!neverMerges(entry) &&
 		Number.parseFloat(entry.qty) !== 0;
 
 	const buildMergeKey = (entry: MergeEntry, requireBatch: boolean) => {
@@ -91,6 +95,7 @@ export function useItemMerging() {
 		item: MergeEntry,
 		requireBatchMatch: boolean,
 	) => {
+		if (neverMerges(item)) return null;
 		const cache = ensureMergeCache(context);
 		const key = buildMergeKey(item, requireBatchMatch);
 		const bucket = requireBatchMatch ? cache.strictBatch : cache.flexBatch;
@@ -136,7 +141,7 @@ export function useItemMerging() {
 				item: entry,
 				index,
 			});
-		} else {
+		} else if (!neverMerges(entry)) {
 			cache.flexBatch.delete(buildMergeKey(entry, false));
 			cache.strictBatch.delete(buildMergeKey(entry, true));
 		}

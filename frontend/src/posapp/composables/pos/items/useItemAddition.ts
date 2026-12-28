@@ -9,7 +9,7 @@ import { useStockUtils } from "../shared/useStockUtils";
 
 // Imported composables
 import { useItemTasks } from "./addition/useItemTasks";
-import { useItemMerging } from "./addition/useItemMerging";
+import { neverMerges, useItemMerging } from "./addition/useItemMerging";
 import { useItemCreation } from "./addition/useItemCreation";
 import { useItemBatchSerial } from "./addition/useItemBatchSerial";
 import { useItemBundles } from "./addition/useItemBundles";
@@ -631,6 +631,19 @@ export function useItemAddition() {
 					);
 				}
 
+				if (new_item._addons) {
+					new_item._addons.forEach((addon: any) => {
+						const addon_line = getNewItem(
+							{ ...addon, qty: new_item.qty },
+							context,
+						);
+						addon_line.posa_addon_of = new_item.posa_row_id;
+						extra_items.push(addon_line);
+					});
+					delete new_item._addons;
+					new_item._has_addons = true;
+				}
+
 				// Re-check in case other async updates modified the cart meanwhile
 				if (!context.new_line) {
 					const mergeProbeItem = new_item || item;
@@ -658,6 +671,8 @@ export function useItemAddition() {
 							toQueue.forEach((line, lineIndex) => {
 								const pendingIndex = pendingItems.findIndex(
 									(pendingItem) =>
+										!neverMerges(line) &&
+										!neverMerges(pendingItem) &&
 										pendingItem.item_code ===
 											line.item_code &&
 										pendingItem.uom === line.uom &&
@@ -806,6 +821,8 @@ export function useItemAddition() {
 								extra_items.forEach((splitLine) => {
 									const pendingIndex = pendingItems.findIndex(
 										(pendingItem) =>
+											!neverMerges(splitLine) &&
+											!neverMerges(pendingItem) &&
 											pendingItem.item_code ===
 												splitLine.item_code &&
 											pendingItem.uom === splitLine.uom &&
