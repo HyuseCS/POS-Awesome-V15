@@ -96,7 +96,10 @@ export function useItemMerging() {
 		const bucket = requireBatchMatch ? cache.strictBatch : cache.flexBatch;
 		const hit = bucket.get(key);
 		if (hit && shouldIndexItem(hit.item)) {
-			return hit;
+			const order = getStoreOrder(context);
+			return order
+				? { item: hit.item, index: order.indexOf(hit.item.posa_row_id) }
+				: hit;
 		}
 		return null;
 	};
