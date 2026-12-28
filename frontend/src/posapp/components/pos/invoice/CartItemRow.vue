@@ -16,6 +16,9 @@
 			<td v-if="column.key === 'item_name'" v-bind="getCellAttrs('item_name', 'text-start')">
 				<div class="posa-cart-item-row__item-cell">
 					<span class="posa-cart-item-row__item-name">{{ item.item_name }}</span>
+					<span v-if="item.posa_addon_of && !isReturnInvoice" class="d-sr-only">{{
+						__("Add-on for the item above")
+					}}</span>
 					<v-chip v-if="item._missingPriceListRate" color="error" size="x-small" class="ml-1">
 						{{ __("Missing rate") }}
 					</v-chip>
@@ -1121,6 +1124,10 @@ td[data-column-key="item_name"] {
 
 .posa-cart-item-row--addon .posa-cart-item-row__item-cell {
 	padding-inline-start: 20px;
+}
+
+.posa-cart-item-row--addon :deep(.v-field--disabled) {
+	opacity: 0.75;
 }
 
 .posa-cart-item-row__item-name {

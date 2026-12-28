@@ -123,6 +123,19 @@ describe("CartItemRow add-on line", () => {
 		expect(input.element.disabled).toBe(true);
 	});
 
+	it("says in the name cell that an add-on row belongs to the item above", () => {
+		const nameColumn = { visibleColumns: [{ key: "item_name" }] };
+		const hiddenText = (item: Record<string, unknown>, props = {}) =>
+			mountRow(item, { ...nameColumn, ...props })
+				.findAll('[data-column-key="item_name"] .d-sr-only')
+				.map((element) => element.text());
+
+		expect(hiddenText(addonItem)).toEqual(["Add-on for the item above"]);
+		expect(hiddenText(cupItem)).toEqual([]);
+		expect(hiddenText({ ...addonItem, posa_addon_of: "" })).toEqual([]);
+		expect(hiddenText({ ...addonItem, qty: -1 }, { isReturnInvoice: true })).toEqual([]);
+	});
+
 	it("sends remove-item from the delete button of an add-on row", async () => {
 		const onRemoveItem = vi.fn();
 		const wrapper = mountRow(addonItem, { onRemoveItem });
