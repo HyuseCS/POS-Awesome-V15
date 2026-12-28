@@ -60,6 +60,8 @@ ITEM_EDITABLE_FIELDS = {
     "income_account",
     "expense_account",
     "cost_center",
+    "posa_row_id",
+    "posa_addon_of",
 }
 PAYMENT_EDITABLE_FIELDS = {
     "mode_of_payment",

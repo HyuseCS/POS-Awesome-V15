@@ -183,5 +183,38 @@ class TestSubmittedInvoiceShiftSecurity(unittest.TestCase):
         self.assertEqual(result["name"], amended.name)
 
 
+class TestCorrectedItemRows(unittest.TestCase):
+    def setUp(self):
+        self.module, _frappe = _load_module({})
+        cup = FakeInvoice(name="row-1", item_code="CUP", qty=1, posa_row_id="cup-id")
+        addon = FakeInvoice(
+            name="row-2",
+            item_code="ADDON",
+            qty=1,
+            posa_row_id="addon-id",
+            posa_addon_of="cup-id",
+        )
+        self.original = FakeInvoice(items=[cup, addon])
+
+    def _links(self, correction):
+        rows = self.module._item_rows_from_correction(self.original, correction)
+        return [
+            (row["item_code"], row.get("posa_row_id"), row.get("posa_addon_of")) for row in rows
+        ]
+
+    def test_correction_keeps_the_link_between_an_addon_and_its_line(self):
+        corrections = {
+            "only the row names": {"items": [{"name": "row-1"}, {"name": "row-2"}]},
+            "full rows": {"items": [row.as_dict() for row in self.original.get("items")]},
+            "no item rows": {},
+        }
+        for name, correction in corrections.items():
+            with self.subTest(name):
+                self.assertEqual(
+                    self._links(correction),
+                    [("CUP", "cup-id", None), ("ADDON", "addon-id", "cup-id")],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
