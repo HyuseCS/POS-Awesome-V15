@@ -10,7 +10,7 @@ vi.mock("../src/posapp/components/pos/invoice_utils/currency", () => ({
 	_getPlcConversionRate: vi.fn(() => 1),
 }));
 
-import { get_invoice_doc } from "../src/posapp/components/pos/invoice_utils/document";
+import { get_invoice_doc, get_invoice_items } from "../src/posapp/components/pos/invoice_utils/document";
 
 describe("get_invoice_doc", () => {
 	beforeEach(() => {
@@ -248,5 +248,61 @@ describe("get_invoice_doc", () => {
 
 		expect(doc.posting_date).toBe("2026-03-20");
 		expect(doc.set_posting_time).toBe(1);
+	});
+});
+
+describe("get_invoice_items", () => {
+	beforeEach(() => {
+		(globalThis as any).flt = (value: unknown, precision = 2) => {
+			const number = Number(value || 0);
+			return Number(number.toFixed(precision));
+		};
+	});
+
+	it("sends posa_addon_of with the value of an add-on line and none on its cup", () => {
+		const context: any = {
+			invoiceType: "Invoice",
+			isReturnInvoice: false,
+			pos_profile: { company: "Test Company", name: "Main POS", currency: "PKR" },
+			selected_currency: "PKR",
+			conversion_rate: 1,
+			invoice_doc: { payments: [], taxes: [] },
+			items: [
+				{
+					item_code: "FRIES-R-BBQ-NORMAL",
+					item_name: "Regular BBQ Fries Normal",
+					posa_row_id: "ROW-CUP",
+					qty: 1,
+					uom: "Nos",
+					conversion_factor: 1,
+					rate: 79,
+					price_list_rate: 79,
+					base_rate: 79,
+					base_price_list_rate: 79,
+					discount_amount: 0,
+					is_stock_item: 0,
+				},
+				{
+					item_code: "ADD-ON-CHEESE",
+					item_name: "Add-on: Cheese",
+					posa_row_id: "ROW-ADD",
+					posa_addon_of: "ROW-CUP",
+					qty: 1,
+					uom: "Nos",
+					conversion_factor: 1,
+					rate: 15,
+					price_list_rate: 15,
+					base_rate: 15,
+					base_price_list_rate: 15,
+					discount_amount: 0,
+					is_stock_item: 0,
+				},
+			],
+		};
+
+		const [cupLine, addonLine] = get_invoice_items(context);
+
+		expect(addonLine.posa_addon_of).toBe("ROW-CUP");
+		expect(cupLine.posa_addon_of).toBeFalsy();
 	});
 });

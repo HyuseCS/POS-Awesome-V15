@@ -553,6 +553,7 @@ export function get_invoice_items(context: any) {
 			item_name: item.item_name || item.item_code,
 			name_overridden: item.name_overridden ? 1 : 0,
 			posa_row_id: item.posa_row_id,
+			posa_addon_of: item.posa_addon_of,
 			posa_offers: item.posa_offers,
 			posa_offer_applied: item.posa_offer_applied,
 			posa_is_offer: item.posa_is_offer,
