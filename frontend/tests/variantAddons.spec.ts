@@ -99,8 +99,8 @@ const templateRow = () => ({
 	],
 });
 
-const openPicker = async (items: any[]) => {
-	await useItemAddition().handleVariantItem(templateRow(), {
+const openPicker = async (items: any[], template: any = templateRow()) => {
+	await useItemAddition().handleVariantItem(template, {
 		items,
 		pos_profile: { name: "POS-1", currency: "PHP", warehouse: "Stores - JP", selling_price_list: "Standard Selling" },
 		active_price_list: "Standard Selling",
@@ -496,6 +496,60 @@ describe("picker add-on choices", () => {
 		expect(variantCalls()).toBeLessThanOrEqual(3);
 		expect(cardTitles(picker)).toHaveLength(4);
 		expect(addonChipLabels(picker)).toHaveLength(3);
+	});
+
+	it("a late variants answer for a closed picker leaves the next picker as it is", async () => {
+		let sendShirts: (answer: any) => void = () => {};
+		serveVariants(async (calls) => {
+			if (calls === 1) throw new Error("no connection");
+			if (calls === 2) return new Promise((resolve) => (sendShirts = resolve));
+			return { message: copyOf(answer) };
+		});
+		const { picker } = mountPicker();
+		const items = reactive([templateRow()]) as any[];
+		await openPicker(items, { item_code: "SHIRT", item_name: "Shirt", has_variants: 1 });
+		await tap(closeButton(picker));
+		await openPicker(items);
+		await tap(chipNamed(picker, "BBQ"));
+		const labels = chipLabels(picker);
+		const cards = cardTitles(picker);
+		expect(labels).toContain("Regular");
+		expect(cards).toEqual(["Regular BBQ Fries Normal", "Large BBQ Fries Normal"]);
+
+		sendShirts({
+			message: {
+				variants: [
+					{ ...variant("SHIRT-RED", "Red Shirt", "Small", "None", []), variant_of: "SHIRT" },
+				],
+				attributes_meta: { Colour: ["Red"] },
+				addons: [],
+			},
+		});
+		await settle();
+		await flushPromises();
+
+		expect(chipLabels(picker)).toEqual(labels);
+		expect(cardTitles(picker)).toEqual(cards);
+	});
+
+	it("late price answers for a closed picker add no cards to the next picker", async () => {
+		serveVariants(async (calls) => {
+			if (calls === 1) throw new Error("no connection");
+			return { message: copyOf(answer) };
+		});
+		const prices = holdPrices();
+		const { picker } = mountPicker();
+		const items = reactive([templateRow()]) as any[];
+		await openPicker(items);
+		await tap(closeButton(picker));
+		await openPicker(items);
+		const labels = chipLabels(picker);
+		expect(cardTitles(picker)).toHaveLength(4);
+
+		await prices.release();
+
+		expect(cardTitles(picker)).toHaveLength(4);
+		expect(chipLabels(picker)).toEqual(labels);
 	});
 
 	it("does not ask again and again when the server has no variants", async () => {

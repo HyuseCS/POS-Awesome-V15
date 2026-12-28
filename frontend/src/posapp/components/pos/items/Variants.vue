@@ -287,6 +287,7 @@ export default {
 				if (!this.items || this.items.length === 0) {
 					const parentCode = item.item_code || item.code || item.name;
 					await this.fetchVariants(parentCode, this.pos_profile);
+					if (this.uiStore.variantsData !== data) return;
 				}
 
 				this.$nextTick(() => {
@@ -354,6 +355,7 @@ export default {
 			item.currency = item.currency || (this.pos_profile && this.pos_profile.currency);
 		},
 		async fetchVariants(code, profile) {
+			const opening = this.uiStore.variantsData;
 			try {
 				const res = await frappe.call({
 					method: "posawesome.posawesome.api.items.get_item_variants",
@@ -362,6 +364,7 @@ export default {
 						parent_item_code: code,
 					},
 				});
+				if (this.uiStore.variantsData !== opening) return;
 				if (res.message) {
 					const variants = res.message.variants || res.message;
 					this.attributes_meta = res.message.attributes_meta || this.attributes_meta;
@@ -369,6 +372,7 @@ export default {
 					const existingCodes = new Set((this.items || []).map((it) => it.item_code));
 					const newItems = variants.filter((it) => !existingCodes.has(it.item_code));
 					await Promise.all(newItems.map((it) => this.fetchVariantRate(it)));
+					if (this.uiStore.variantsData !== opening) return;
 					this.items = (this.items || []).concat(newItems);
 				}
 			} catch (e) {
