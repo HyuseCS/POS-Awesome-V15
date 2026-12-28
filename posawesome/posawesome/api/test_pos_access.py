@@ -2,7 +2,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from posawesome.posawesome.api import pos_access
+from posawesome.posawesome.api import item_quick_edit, items, pos_access
+from posawesome.posawesome.api.item_processing import alternates, price
 
 
 class FakeDoc(dict):
@@ -205,6 +206,147 @@ class TestPosAccess(unittest.TestCase):
                 pos_access.assert_document_in_pos_profile(foreign_doc, self.profile)
 
         self.assertEqual(foreign_doc.permission_checks, ["read"])
+
+
+class Reached(Exception):
+    pass
+
+
+class TestHiddenVariant(unittest.TestCase):
+    def setUp(self):
+        TestPosAccess.setUp(self)
+        self.profile.update(posa_show_template_items=1, posa_hide_variants_items=1)
+        self.item.update(variant_of="TEMPLATE-1")
+        self.item.flags = SimpleNamespace(ignore_permissions=False)
+        self.template = FakeDoc(
+            self.item,
+            name="TEMPLATE-1",
+            item_code="TEMPLATE-1",
+            has_variants=1,
+            variant_of="",
+        )
+        self.docs[("Item", "TEMPLATE-1")] = self.template
+        for patcher in (
+            patch.object(pos_access, "frappe", self.fake_frappe),
+            patch.object(pos_access, "get_item_groups", return_value=["Medicines"]),
+            patch.object(pos_access, "expand_item_groups", side_effect=lambda groups: groups),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _assert_refused(self, doc, changes, name):
+        original = dict(doc)
+        doc.update(changes)
+        try:
+            with self.assertRaisesRegex(PermissionError, f"Item {name} is not available"):
+                pos_access.get_authorized_pos_item("ITEM-1", self.profile)
+        finally:
+            doc.clear()
+            doc.update(original)
+
+    def _callers(self):
+        return [
+            (
+                "sales history",
+                items,
+                "assert_doctype_read_permission",
+                lambda: items.get_item_sales_history("ITEM-1", "RetailMind", pos_profile="POS-1"),
+            ),
+            (
+                "alternate items",
+                alternates,
+                "get_active_terminal_cashier",
+                lambda: alternates.get_alternate_items("ITEM-1", pos_profile="POS-1"),
+            ),
+            (
+                "price list rate",
+                price,
+                "_get_allowed_price_lists",
+                lambda: price.update_price_list_rate("ITEM-1", "Standard Selling", 1, pos_profile="POS-1"),
+            ),
+            (
+                "quick edit read",
+                item_quick_edit,
+                "_get_item_quick_edit_item",
+                lambda: item_quick_edit.get_item_quick_edit("ITEM-1", pos_profile="POS-1"),
+            ),
+            (
+                "quick edit save",
+                item_quick_edit,
+                "_sync_barcode",
+                lambda: item_quick_edit.save_item_quick_edit({"pos_profile": "POS-1", "item_code": "ITEM-1"}),
+            ),
+        ]
+
+    def _run_caller(self, module, step, call):
+        with (
+            patch.object(module, step, side_effect=Reached),
+            patch.object(item_quick_edit, "_resolve_item_code", return_value="ITEM-1"),
+            patch.object(item_quick_edit, "_assert_can_save"),
+        ):
+            call()
+
+    def test_allowed_hidden_variant_when_its_template_is_allowed(self):
+        result = pos_access.get_authorized_pos_item("ITEM-1", self.profile)
+
+        self.assertIs(result, self.item)
+        self.assertEqual(self.template.permission_checks, ["read"])
+
+    def test_variant_refusals_name_the_variant(self):
+        cases = {
+            "disabled": {"disabled": 1},
+            "not a sales item": {"is_sales_item": 0},
+            "fixed asset": {"is_fixed_asset": 1},
+            "group not allowed": {"item_group": "Other Group"},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name):
+                self._assert_refused(self.item, changes, "ITEM-1")
+
+    def test_template_refusals_name_the_template(self):
+        cases = {
+            "template disabled": (self.template, {"disabled": 1}),
+            "template not a sales item": (self.template, {"is_sales_item": 0}),
+            "template group not allowed": (self.template, {"item_group": "Other Group"}),
+            "template hidden from the profile": (self.profile, {"posa_show_template_items": 0}),
+        }
+        for name, (doc, changes) in cases.items():
+            with self.subTest(name):
+                self._assert_refused(doc, changes, "TEMPLATE-1")
+
+    def test_unreadable_template_fails_the_read_check(self):
+        self.template.denied_permissions = {"read"}
+
+        with self.assertRaisesRegex(PermissionError, "missing read"):
+            pos_access.get_authorized_pos_item("ITEM-1", self.profile)
+
+    def test_each_caller_reaches_its_next_step_for_a_hidden_variant(self):
+        self.profile.update(posa_allow_price_list_rate_change=1)
+        for name, module, step, call in self._callers():
+            with self.subTest(name):
+                with self.assertRaises(Reached):
+                    self._run_caller(module, step, call)
+
+    def test_each_caller_refuses_a_hidden_variant_when_its_template_is_disabled(self):
+        self.profile.update(posa_allow_price_list_rate_change=1)
+        self.template["disabled"] = 1
+        for name, module, step, call in self._callers():
+            with self.subTest(name):
+                with self.assertRaisesRegex(PermissionError, "Item TEMPLATE-1 is not available"):
+                    self._run_caller(module, step, call)
+
+    def test_price_list_rate_change_stays_refused_without_the_profile_flag(self):
+        with self.assertRaisesRegex(PermissionError, "disabled for POS Profile POS-1"):
+            price.update_price_list_rate("ITEM-1", "Standard Selling", 1, pos_profile="POS-1")
+
+    def test_quick_edit_save_stays_refused_without_write_permission(self):
+        self.item.denied_permissions = {"write"}
+        with (
+            patch.object(item_quick_edit, "_assert_can_save"),
+            patch.object(item_quick_edit, "_resolve_item_code", return_value="ITEM-1"),
+            self.assertRaisesRegex(PermissionError, "missing write"),
+        ):
+            item_quick_edit.save_item_quick_edit({"pos_profile": "POS-1", "item_code": "ITEM-1"})
 
 
 if __name__ == "__main__":

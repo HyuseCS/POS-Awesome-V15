@@ -203,7 +203,7 @@ def get_authorized_pos_item(item_code, profile_doc):
         _permission_denied(_("Item {0} is not available in this POS Profile.").format(item_code))
 
     if cint(profile_doc.get("posa_hide_variants_items")) and item_doc.get("variant_of"):
-        _permission_denied(_("Item {0} is not available in this POS Profile.").format(item_code))
+        get_authorized_pos_item(item_doc.get("variant_of"), profile_doc)
 
     return item_doc
 
