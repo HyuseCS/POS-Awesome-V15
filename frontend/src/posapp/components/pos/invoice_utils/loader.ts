@@ -241,11 +241,11 @@ export async function load_invoice(
 	context.packed_items = data.packed_items || [];
 	markPricingRuleFreeLines(context.items);
 
-	const bundleLines = new Set(
-		context.packed_items.map((packed) => packed.parent_detail_docname),
+	const bundles = new Set(
+		context.packed_items.map((packed) => packed.parent_item),
 	);
 	context.items.forEach((item) => {
-		if (item.name && bundleLines.has(item.name)) item.is_stock_item = 0;
+		if (bundles.has(item.item_code)) item.is_stock_item = 0;
 	});
 
 	if (data.is_return && data.return_against) {

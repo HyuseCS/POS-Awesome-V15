@@ -79,6 +79,26 @@ describe("cart price list switch", () => {
 });
 
 describe("_applyItemDetailPayload serial preservation", () => {
+	it("keeps a bundle line as not a stock item when the server payload does not say it", () => {
+		const context: any = {
+			pos_profile: { warehouse: "Main", posa_auto_set_batch: false },
+			price_list_currency: "USD",
+			selected_currency: "USD",
+			currency_precision: 2,
+			flt: (value: any) => Number(value),
+			update_qty_limits: vi.fn(),
+			_getPlcConversionRate: () => 1,
+			_applyPriceListRate: vi.fn(),
+		};
+		const bundle: any = { item_code: "BUNDLE", qty: 1, is_stock_item: 0 };
+
+		_applyItemDetailPayload(context, bundle, { actual_qty: 0 });
+		expect(bundle.is_stock_item).toBe(0);
+
+		_applyItemDetailPayload(context, bundle, { actual_qty: 5, is_stock_item: 1 });
+		expect(bundle.is_stock_item).toBe(1);
+	});
+
 	it("keeps selected serial info when server payload does not include serial_no", () => {
 		const context: any = {
 			pos_profile: { warehouse: "Main", posa_auto_set_batch: false },

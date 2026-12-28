@@ -214,18 +214,18 @@ describe("load_invoice draft batch preservation", () => {
 			posting_date: "2026-04-12",
 			items: [
 				{ name: "LINE-1", item_code: "BUNDLE", qty: 1, actual_qty: 0 },
-				{ name: "LINE-2", item_code: "PART", qty: 1, actual_qty: 5 },
-				{ item_code: "UNSAVED", qty: 1, actual_qty: 5 },
+				{ item_code: "UNSAVED-BUNDLE", qty: 1, actual_qty: 0 },
+				{ name: "LINE-3", item_code: "PART", qty: 1, actual_qty: 5 },
 			],
 			packed_items: [
-				{ parent_detail_docname: "LINE-1", item_code: "PART", qty: 2 },
-				{ item_code: "PART", qty: 2 },
+				{ parent_item: "BUNDLE", item_code: "PART", qty: 2 },
+				{ parent_item: "UNSAVED-BUNDLE", item_code: "PART", qty: 2 },
 			],
 		});
 
 		expect(context.items.map((item: any) => item.is_stock_item)).toEqual([
 			0,
-			undefined,
+			0,
 			undefined,
 		]);
 	});

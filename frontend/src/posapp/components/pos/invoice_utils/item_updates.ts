@@ -481,7 +481,7 @@ export function _applyItemDetailPayload(
 		item.serial_no = data.serial_no;
 	}
 	item.batch_no = data.batch_no;
-	item.is_stock_item = data.is_stock_item;
+	item.is_stock_item = data.is_stock_item ?? item.is_stock_item;
 	item.is_fixed_asset = data.is_fixed_asset;
 	item.allow_alternative_item = data.allow_alternative_item;
 
