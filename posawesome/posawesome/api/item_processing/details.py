@@ -249,6 +249,7 @@ def get_item_variants(pos_profile, parent_item_code, price_list=None, customer=N
         "Item Variant Attribute",
         filters={"parent": ["in", [d["item_code"] for d in items_data]]},
         fields=["parent", "attribute", "attribute_value"],
+        order_by="idx asc",
     )
 
     from collections import defaultdict
