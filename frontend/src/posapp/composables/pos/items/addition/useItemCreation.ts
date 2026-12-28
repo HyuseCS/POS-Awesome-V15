@@ -246,34 +246,36 @@ export function useItemCreation() {
 		let variants = items.filter((it) => it.variant_of == item.item_code);
 		let attrsMeta = {};
 
-		// Fetch variants if not already loaded
-		if (!variants.length) {
-			try {
-				const res = await frappe.call({
-					method: "posawesome.posawesome.api.items.get_item_variants",
-					args: {
-						pos_profile: JSON.stringify(pos_profile),
-						parent_item_code: item.item_code,
-						price_list: active_price_list,
-						customer: customer,
-					},
-				});
-				if (res.message) {
-					variants = res.message.variants || res.message;
-					attrsMeta = res.message.attributes_meta || {};
-					// Add variants to the main items list so they are cached
-					// context.items should be the reactive array
-					if (Array.isArray(items)) {
-						items.push(...variants);
-					} else if (context.itemsStore) {
-						// If context provided store, maybe add them?
-						// But usually ItemsSelector manages the list.
-						// We'll leave it to the caller to manage hydration if items is not array
-					}
+		// Fetch variants on each opening
+		try {
+			const res = await frappe.call({
+				method: "posawesome.posawesome.api.items.get_item_variants",
+				args: {
+					pos_profile: JSON.stringify(pos_profile),
+					parent_item_code: item.item_code,
+					price_list: active_price_list,
+					customer: customer,
+				},
+			});
+			const fetched = res.message?.variants || res.message;
+			if (fetched?.length) {
+				variants = fetched;
+				attrsMeta = res.message.attributes_meta || {};
+				// Add variants to the main items list so they are cached
+				// context.items should be the reactive array
+				if (Array.isArray(items)) {
+					const loadedCodes = new Set(items.map((it) => it.item_code));
+					items.push(
+						...variants.filter((it) => !loadedCodes.has(it.item_code)),
+					);
+				} else if (context.itemsStore) {
+					// If context provided store, maybe add them?
+					// But usually ItemsSelector manages the list.
+					// We'll leave it to the caller to manage hydration if items is not array
 				}
-			} catch (e) {
-				console.error("Failed to fetch variants", e);
 			}
+		} catch (e) {
+			console.error("Failed to fetch variants", e);
 		}
 
 		// Show variant selection dialog
