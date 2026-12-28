@@ -183,6 +183,7 @@ export default {
 		filterdItems: [],
 		addons: [],
 		chosenAddons: [],
+		addingFor: null,
 		pos_profile: null,
 		attributes_meta: {},
 		displayCount: 100,
@@ -219,8 +220,7 @@ export default {
 	watch: {
 		items: {
 			handler() {
-				this.filterdItems = this.variantsItems;
-				this.displayCount = 100;
+				this.updateFiltredItems();
 			},
 			deep: true,
 		},
@@ -258,8 +258,8 @@ export default {
 		},
 		// Watch for new data from store
 		"uiStore.variantsData": {
-			async handler(data, oldData) {
-				if (data !== oldData) this.chosenAddons = [];
+			async handler(data) {
+				this.chosenAddons = [];
 				if (!data) return;
 				const { item, items, profile, attrsMeta, addons } = data;
 
@@ -296,7 +296,6 @@ export default {
 					this.displayCount = 100;
 				});
 			},
-			deep: true,
 		},
 	},
 
@@ -487,9 +486,12 @@ export default {
 			}
 		},
 		async add_item(item) {
-			if (this.isUnavailable(item)) return;
+			const opening = this.uiStore.variantsData;
+			if (!opening || this.addingFor === opening || this.isUnavailable(item)) return;
+			this.addingFor = opening;
 			const addons = this.addons.filter((addon) => this.chosenAddons.includes(addon.item_code));
 			await this.fetchVariantRate(item);
+			if (this.uiStore.variantsData !== opening) return;
 			const payload = { ...item, code: item.item_code };
 			if (addons.length) payload._addons = addons;
 			// Using event bus to trigger logic-heavy add_item in Invoice.vue

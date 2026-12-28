@@ -242,6 +242,38 @@ const addItemPayloads = (eventBus: { emit: ReturnType<typeof vi.fn> }) =>
 		.filter(([name]: [string]) => name === "add_item")
 		.map(([, payload]: [string, any]) => payload);
 
+const holdPrices = () => {
+	const frappe = (globalThis as any).frappe;
+	const answerNow = frappe.call;
+	const held: Array<() => void> = [];
+	frappe.call = vi.fn((request: { method: string; args: any }) =>
+		request.method === GET_DETAIL
+			? new Promise((resolve) => held.push(() => resolve(answerNow(request))))
+			: answerNow(request),
+	);
+	return {
+		release: async () => {
+			held.splice(0).forEach((resolve) => resolve());
+			await settle();
+			await flushPromises();
+		},
+	};
+};
+
+const MAX_VARIANT_CALLS = 10;
+
+const serveVariants = (reply: (calls: number) => Promise<any>) => {
+	const frappe = (globalThis as any).frappe;
+	const answerNow = frappe.call;
+	let calls = 0;
+	frappe.call = vi.fn((request: { method: string; args: any }) => {
+		if (request.method !== GET_VARIANTS) return answerNow(request);
+		calls += 1;
+		return calls > MAX_VARIANT_CALLS ? new Promise(() => {}) : reply(calls);
+	});
+	return () => calls;
+};
+
 describe("picker add-on choices", () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
@@ -364,6 +396,92 @@ describe("picker add-on choices", () => {
 		expect(addItemPayloads(eventBus)).toHaveLength(1);
 		const [payload] = addItemPayloads(eventBus);
 		expect(payload._addons.map((addon: any) => addon.item_code).sort()).toEqual([CHEESE, SOUR]);
+	});
+
+	it("a double tap on a card sends one cup with its add-ons", async () => {
+		const prices = holdPrices();
+		const { picker, eventBus } = mountPicker();
+		await openPicker(reactive([templateRow()]) as any[]);
+		await tap(addonChip(picker, "Add-on: Cheese"));
+
+		const card = cardNamed(picker, "Regular BBQ Fries Normal");
+		await card.trigger("click");
+		await card.trigger("click");
+		await prices.release();
+
+		expect(addItemPayloads(eventBus)).toHaveLength(1);
+		expect(addItemPayloads(eventBus)[0]._addons).toHaveLength(1);
+	});
+
+	it("a close during the price call adds nothing and leaves the next opening open", async () => {
+		const prices = holdPrices();
+		const { picker, eventBus } = mountPicker();
+		const items = reactive([templateRow()]) as any[];
+		await openPicker(items);
+
+		await tap(cardNamed(picker, "Regular BBQ Fries Normal"));
+		await tap(closeButton(picker));
+		await openPicker(items);
+		await prices.release();
+
+		expect(addItemPayloads(eventBus)).toHaveLength(0);
+		expect(useUIStore().variantsDialog).toBe(true);
+		expect(cardTitles(picker)).toHaveLength(4);
+	});
+
+	it("the same card can be added again from a new opening", async () => {
+		const { picker, eventBus } = mountPicker();
+		const items = reactive([templateRow()]) as any[];
+
+		await openPicker(items);
+		await tap(cardNamed(picker, "Regular BBQ Fries Normal"));
+		expect(useUIStore().variantsDialog).toBe(false);
+
+		await openPicker(items);
+		await tap(cardNamed(picker, "Regular BBQ Fries Normal"));
+
+		expect(addItemPayloads(eventBus)).toHaveLength(2);
+		expect(useUIStore().variantsDialog).toBe(false);
+	});
+
+	it("shows the cards and the add-ons after one failed call, with no flood of calls", async () => {
+		const variantCalls = serveVariants(async (calls) => {
+			if (calls === 1) throw new Error("no connection");
+			return { message: copyOf(answer) };
+		});
+		const { picker } = mountPicker();
+		await openPicker(reactive([templateRow()]) as any[]);
+		await settle();
+
+		expect(variantCalls()).toBeLessThanOrEqual(3);
+		expect(cardTitles(picker)).toHaveLength(4);
+		expect(addonChipLabels(picker)).toHaveLength(3);
+	});
+
+	it("does not ask again and again when the server has no variants", async () => {
+		const variantCalls = serveVariants(async () => ({
+			message: { variants: [], attributes_meta: {}, addons: [] },
+		}));
+		const { picker } = mountPicker();
+		await openPicker(reactive([templateRow()]) as any[]);
+		await settle();
+
+		expect(variantCalls()).toBeLessThanOrEqual(3);
+		expect(cardTitles(picker)).toHaveLength(0);
+	});
+
+	it("a change in an item keeps the chosen option and its cards", async () => {
+		const { picker } = mountPicker();
+		await openPicker(reactive([templateRow()]) as any[]);
+		await tap(chipNamed(picker, "BBQ"));
+		const bbqCards = ["Regular BBQ Fries Normal", "Large BBQ Fries Normal"];
+		expect(cardTitles(picker)).toEqual(bbqCards);
+
+		useUIStore().variantsData.items[0].actual_qty = 5;
+		await flushPromises();
+		expect(cardTitles(picker)).toEqual(bbqCards);
+		await settle();
+		expect(cardTitles(picker)).toEqual(bbqCards);
 	});
 
 	it("gives each opening the add-ons of its own server answer", async () => {
