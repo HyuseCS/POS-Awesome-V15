@@ -199,4 +199,36 @@ describe("picker variants on each opening", () => {
 			expect(secondOpening.attrsMeta).toEqual({});
 		},
 	);
+
+	it("ignores a tap while a server call runs, and opens again after that call ends", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		let answerFirstCall = () => {};
+		const firstAnswer = new Promise<void>((resolve) => {
+			answerFirstCall = resolve;
+		});
+		const server = fakeServer(async (call) => {
+			if (call === 1) await firstAnswer;
+			if (call === 3) throw new Error("offline");
+			return { message: copyOf(serverAnswer) };
+		});
+		(globalThis as any).frappe.call = server;
+		const openVariants = vi.spyOn(useUIStore(), "openVariants");
+		const items = reactive([templateRow()]);
+
+		const overlappingTaps = [openPicker(items), openPicker(items)];
+		answerFirstCall();
+		await Promise.all(overlappingTaps);
+		expect(server).toHaveBeenCalledTimes(1);
+		expect(openVariants).toHaveBeenCalledTimes(1);
+
+		await openPicker(items);
+		expect(server).toHaveBeenCalledTimes(2);
+		expect(openVariants).toHaveBeenCalledTimes(2);
+
+		await openPicker(items);
+		await openPicker(items);
+		expect(server).toHaveBeenCalledTimes(4);
+		expect(openVariants).toHaveBeenCalledTimes(4);
+		expect(openVariants.mock.calls[3][0].attrsMeta).toEqual(serverAnswer.attributes_meta);
+	});
 });

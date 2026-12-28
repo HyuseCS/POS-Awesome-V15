@@ -3,6 +3,8 @@ import { toCompanyCurrency } from "../../../../utils/erpnextCurrency";
 declare const __: (_text: string, _args?: any[]) => string;
 declare const frappe: any;
 
+let variantsLoading = false;
+
 export function useItemCreation() {
 	// Create a new item object with default and calculated fields
 	const getNewItem = (item: any, context: any) => {
@@ -233,7 +235,7 @@ export function useItemCreation() {
 	 * Handle variant item selection
 	 */
 	async function handleVariantItem(item: any, context: any) {
-		if (!context) return;
+		if (!context || variantsLoading) return;
 		const {
 			items,
 			pos_profile,
@@ -247,6 +249,7 @@ export function useItemCreation() {
 		let attrsMeta = {};
 
 		// Fetch variants on each opening
+		variantsLoading = true;
 		try {
 			const res = await frappe.call({
 				method: "posawesome.posawesome.api.items.get_item_variants",
@@ -276,6 +279,8 @@ export function useItemCreation() {
 			}
 		} catch (e) {
 			console.error("Failed to fetch variants", e);
+		} finally {
+			variantsLoading = false;
 		}
 
 		// Show variant selection dialog
