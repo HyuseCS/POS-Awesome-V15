@@ -37,6 +37,37 @@
 							</v-chip-group>
 							<v-divider class="p-0 m-0"></v-divider>
 						</div>
+						<div v-if="availableAddons.length" role="group" aria-labelledby="variant-addons-label">
+							<div id="variant-addons-label" class="text-body-2 pt-2">
+								{{ __("Add-ons") }}
+								<span class="text-caption">{{
+									__("Optional. You can choose more than one.")
+								}}</span>
+							</div>
+							<v-chip-group
+								v-model="chosenAddons"
+								selected-class="green--text text--accent-4"
+								column
+								multiple
+							>
+								<v-chip
+									v-for="addon in availableAddons"
+									:key="addon.item_code"
+									:value="addon.item_code"
+									class="addon-chip"
+									variant="outlined"
+									label
+									filter
+									role="checkbox"
+									:aria-checked="chosenAddons.includes(addon.item_code)"
+								>
+									{{ addon.item_name }}
+									{{ formatCurrencySafe(addon.price_list_rate ?? addon.rate ?? 0) }}
+									{{ addon.currency || "" }}
+								</v-chip>
+							</v-chip-group>
+							<v-divider class="p-0 m-0"></v-divider>
+						</div>
 						<div>
 							<v-row density="default" class="variant-grid overflow-y-auto">
 								<v-col
@@ -150,6 +181,8 @@ export default {
 		items: null,
 		filters: {},
 		filterdItems: [],
+		addons: [],
+		chosenAddons: [],
 		pos_profile: null,
 		attributes_meta: {},
 		displayCount: 100,
@@ -163,8 +196,15 @@ export default {
 			}
 			return this.items.filter((item) => item.variant_of == this.parentItem.item_code);
 		},
+		availableAddons() {
+			return this.addons.filter((addon) =>
+				this.filterdItems.some((item) => item.allowed_addons?.includes(addon.item_code)),
+			);
+		},
 		displayItems() {
-			return this.filterdItems.slice(0, this.displayCount);
+			return this.filterdItems
+				.filter((item) => this.chosenAddons.every((code) => item.allowed_addons?.includes(code)))
+				.slice(0, this.displayCount);
 		},
 		dialogVisible: {
 			get() {
@@ -211,14 +251,21 @@ export default {
 			},
 			deep: true,
 		},
+		availableAddons(available) {
+			this.chosenAddons = this.chosenAddons.filter((code) =>
+				available.some((addon) => addon.item_code === code),
+			);
+		},
 		// Watch for new data from store
 		"uiStore.variantsData": {
-			async handler(data) {
+			async handler(data, oldData) {
+				if (data !== oldData) this.chosenAddons = [];
 				if (!data) return;
-				const { item, items, profile, attrsMeta } = data;
+				const { item, items, profile, attrsMeta, addons } = data;
 
 				this.parentItem = item || null;
 				this.items = Array.isArray(items) ? items : [];
+				this.addons = addons || [];
 				this.filters = {};
 				this.attributes_meta = attrsMeta || this.attributes_meta;
 
@@ -321,6 +368,7 @@ export default {
 				if (res.message) {
 					const variants = res.message.variants || res.message;
 					this.attributes_meta = res.message.attributes_meta || this.attributes_meta;
+					this.addons = res.message.addons || [];
 					const existingCodes = new Set((this.items || []).map((it) => it.item_code));
 					const newItems = variants.filter((it) => !existingCodes.has(it.item_code));
 					await Promise.all(newItems.map((it) => this.fetchVariantRate(it)));
@@ -440,8 +488,10 @@ export default {
 		},
 		async add_item(item) {
 			if (this.isUnavailable(item)) return;
+			const addons = this.addons.filter((addon) => this.chosenAddons.includes(addon.item_code));
 			await this.fetchVariantRate(item);
 			const payload = { ...item, code: item.item_code };
+			if (addons.length) payload._addons = addons;
 			// Using event bus to trigger logic-heavy add_item in Invoice.vue
 			if (this.eventBus) {
 				this.eventBus.emit("add_item", payload);
@@ -463,6 +513,13 @@ export default {
 </script>
 
 <style scoped>
+.v-chip.addon-chip {
+	height: auto;
+	min-height: 32px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .variant-card {
 	height: 100%;
 	min-height: 270px;

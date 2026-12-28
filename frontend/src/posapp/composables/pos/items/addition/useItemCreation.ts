@@ -247,6 +247,7 @@ export function useItemCreation() {
 
 		let variants = items.filter((it) => it.variant_of == item.item_code);
 		let attrsMeta = {};
+		let addons: any[] = [];
 
 		// Fetch variants on each opening
 		variantsLoading = true;
@@ -264,6 +265,7 @@ export function useItemCreation() {
 			if (fetched?.length) {
 				variants = fetched;
 				attrsMeta = res.message.attributes_meta || {};
+				addons = res.message.addons || [];
 				// Add variants to the main items list so they are cached
 				// context.items should be the reactive array
 				if (Array.isArray(items)) {
@@ -298,6 +300,7 @@ export function useItemCreation() {
 				items: variants,
 				profile: pos_profile,
 				attrsMeta,
+				addons,
 			});
 		}
 	}
