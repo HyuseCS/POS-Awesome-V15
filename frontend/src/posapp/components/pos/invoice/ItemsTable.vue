@@ -24,6 +24,7 @@
 			:item-height="virtualScrollConfig.itemHeight"
 			:buffer-size="virtualScrollConfig.bufferSize"
 			fixed-header
+			disable-sort
 			:density="tableDensity"
 			hide-default-footer
 			:single-expand="true"
