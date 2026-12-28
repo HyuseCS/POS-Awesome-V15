@@ -686,7 +686,7 @@ const stayOnGridEntryFromItem = (item: any, fromCellKey: CartGridColumnKey) => {
 };
 
 const openItemHistory = (item: any) => {
-	if (!item) {
+	if (!item || item.posa_addon_of) {
 		return false;
 	}
 	rememberSelectedRow(getItemIndex(item));

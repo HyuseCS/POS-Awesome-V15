@@ -426,6 +426,7 @@
 				v-bind="getCellAttrs('data-table-expand', 'text-center')"
 			>
 				<v-btn
+					:disabled="!!item.posa_addon_of"
 					icon
 					size="small"
 					variant="text"
@@ -559,6 +560,7 @@ const memoDeps = computed(() => {
 		props.item.posa_is_offer,
 		props.item.posa_offer_applied,
 		props.item.is_free_item,
+		props.item.posa_addon_of,
 		props.item.price_list_rate,
 		props.isExpanded,
 		props.rowIndex,
@@ -612,6 +614,7 @@ const rowClasses = computed(() => ({
 	"posa-cart-item-row--keyboard-cell": props.activeRow && props.keyboardMode === "cell",
 	"posa-cart-item-row--loss-risk": Boolean(lossRisk.value),
 	"posa-cart-item-row--missing-rate": Boolean(props.item._missingPriceListRate),
+	"posa-cart-item-row--addon": Boolean(props.item.posa_addon_of),
 }));
 
 function isKeyboardCellActive(key) {
@@ -635,10 +638,10 @@ function getCellAttrs(key, baseClass = "") {
 	};
 }
 
-const disableInput = computed(
-	() =>
-		props.isReturnInvoice &&
-		(props.item.is_free_item || props.item.posa_is_offer || props.item.posa_is_replace),
+const disableInput = computed(() =>
+	props.isReturnInvoice
+		? props.item.is_free_item || props.item.posa_is_offer || props.item.posa_is_replace
+		: Boolean(props.item.posa_addon_of),
 );
 
 const disableUomEdit = computed(() => !!props.item.posa_is_replace);
@@ -1114,6 +1117,10 @@ td[data-column-key="item_name"] {
 	width: 100%;
 	height: auto;
 	text-align: left;
+}
+
+.posa-cart-item-row--addon .posa-cart-item-row__item-cell {
+	padding-inline-start: 20px;
 }
 
 .posa-cart-item-row__item-name {
