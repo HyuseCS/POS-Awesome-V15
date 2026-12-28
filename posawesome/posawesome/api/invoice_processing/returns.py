@@ -334,24 +334,36 @@ def get_invoice_for_return(invoice_name, pos_profile=None, doctype="Sales Invoic
         fields=["name"],
     )
 
-    returned_qty_by_code = defaultdict(float)
+    link_field = "pos_invoice_item" if doctype == "POS Invoice" else "sales_invoice_item"
+    remaining_qty_by_row = {
+        item.get("name"): max(flt(item.get("qty") or 0), 0) for item in invoice_doc.get("items") or []
+    }
+    unlinked_qty_by_code = defaultdict(float)
     returned_names = [row.name for row in returned_items]
     if returned_names:
         returned_rows = frappe.get_all(
             item_doctype,
             filters={"parent": ["in", returned_names], "parenttype": doctype},
-            fields=["item_code", "qty"],
+            fields=["item_code", "qty", link_field],
         )
         for row in returned_rows:
             item_code = row.get("item_code")
             if not item_code:
                 continue
-            returned_qty_by_code[item_code] += abs(flt(row.get("qty") or 0))
+            returned_qty = abs(flt(row.get("qty") or 0))
+            original_row = row.get(link_field)
+            linked_qty = min(returned_qty, remaining_qty_by_row.get(original_row, 0))
+            if linked_qty:
+                remaining_qty_by_row[original_row] -= linked_qty
+            unlinked_qty_by_code[item_code] += returned_qty - linked_qty
 
     filtered_items = []
     for item in invoice_doc.get("items") or []:
         item_code = item.get("item_code")
-        remaining_qty = flt(item.get("qty") or 0) - flt(returned_qty_by_code.get(item_code, 0))
+        remaining_qty = remaining_qty_by_row[item.get("name")]
+        unlinked_qty = min(remaining_qty, unlinked_qty_by_code[item_code])
+        unlinked_qty_by_code[item_code] -= unlinked_qty
+        remaining_qty -= unlinked_qty
         if remaining_qty > 0:
             filtered_items.append(
                 {

@@ -84,5 +84,123 @@ class TestRefundableCash(unittest.TestCase):
         )
 
 
+class FakeRow(types.SimpleNamespace):
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+
+class TestReturnableItems(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.returns = _load_returns_module()
+
+    def _invoice_for_return(self, sold, returned, doctype="Sales Invoice"):
+        invoice = FakeRow(
+            name="SINV-0001",
+            customer="Walk-in",
+            customer_name="Walk-in",
+            grand_total=100,
+            total=100,
+            net_total=100,
+            currency="PHP",
+            discount_amount=0,
+            additional_discount_percentage=0,
+            items=[FakeRow(name=name, item_code=code, qty=qty) for name, code, qty in sold],
+        )
+        link_field = "pos_invoice_item" if doctype == "POS Invoice" else "sales_invoice_item"
+        returned_rows = [
+            {"parent": "RET-0001", "item_code": code, "qty": -qty, link_field: original_row}
+            for original_row, code, qty in returned
+        ]
+
+        def fake_get_all(queried_doctype, filters, fields):
+            if queried_doctype == doctype:
+                self.assertEqual(filters["return_against"], "SINV-0001")
+                rows = [{"name": "RET-0001", "grand_total": -10}]
+            else:
+                self.assertEqual(queried_doctype, f"{doctype} Item")
+                self.assertEqual(filters["parenttype"], doctype)
+                rows = [row for row in returned_rows if row["parent"] in filters["parent"][1]]
+            return [FakeRow(**{field: row.get(field) for field in fields}) for row in rows]
+
+        frappe = self.returns.frappe
+        frappe.get_cached_doc = lambda *_args: invoice
+        frappe.get_meta = lambda _doctype: types.SimpleNamespace(
+            get_field=lambda _fieldname: types.SimpleNamespace(options=f"{doctype} Item")
+        )
+        frappe.get_all = fake_get_all
+
+        result = self.returns.get_invoice_for_return("SINV-0001", doctype=doctype)
+        offered = [(item["name"], item["item_code"], item["qty"]) for item in result["items"]]
+        return offered, result["is_fully_returned"]
+
+    def test_offers_the_second_line_of_an_item_after_the_first_is_returned(self):
+        for doctype in ("Sales Invoice", "POS Invoice"):
+            with self.subTest(doctype):
+                offered, fully_returned = self._invoice_for_return(
+                    [("row-1", "A", 1), ("row-2", "ADDON", 1), ("row-3", "A", 1)],
+                    [("row-1", "A", 1), ("row-2", "ADDON", 1)],
+                    doctype,
+                )
+
+                self.assertEqual(offered, [("row-3", "A", 1)])
+                self.assertEqual(fully_returned, 0)
+
+    def test_offers_the_second_addon_after_the_first_is_returned(self):
+        offered, fully_returned = self._invoice_for_return(
+            [("row-1", "A", 1), ("row-2", "ADDON", 1), ("row-3", "B", 1), ("row-4", "ADDON", 1)],
+            [("row-1", "A", 1), ("row-2", "ADDON", 1)],
+        )
+
+        self.assertEqual(offered, [("row-3", "B", 1), ("row-4", "ADDON", 1)])
+        self.assertEqual(fully_returned, 0)
+
+    def test_subtracts_from_the_returned_line_and_not_from_the_first(self):
+        offered, _ = self._invoice_for_return(
+            [("row-1", "A", 1), ("row-2", "A", 1)],
+            [("row-2", "A", 1)],
+        )
+
+        self.assertEqual(offered, [("row-1", "A", 1)])
+
+    def test_offers_the_rest_of_a_single_line(self):
+        offered, fully_returned = self._invoice_for_return([("row-1", "A", 2)], [("row-1", "A", 1)])
+
+        self.assertEqual(offered, [("row-1", "A", 1)])
+        self.assertEqual(fully_returned, 0)
+
+    def test_counts_a_returned_quantity_without_a_link_one_time(self):
+        offered, fully_returned = self._invoice_for_return(
+            [("row-1", "A", 2), ("row-2", "B", 1), ("row-3", "A", 2)],
+            [(None, "A", 3)],
+        )
+
+        self.assertEqual(offered, [("row-2", "B", 1), ("row-3", "A", 1)])
+        self.assertEqual(fully_returned, 0)
+
+    def test_never_offers_more_than_the_unreturned_quantity(self):
+        cases = {
+            "more than the linked line": [("row-1", "A", 2)],
+            "link to an unknown line": [("row-1", "A", 1), ("other-row", "A", 1)],
+        }
+        for name, returned in cases.items():
+            with self.subTest(name):
+                offered, _ = self._invoice_for_return(
+                    [("row-1", "A", 1), ("row-2", "A", 2)],
+                    returned,
+                )
+
+                self.assertEqual(offered, [("row-2", "A", 1)])
+
+    def test_reports_a_full_return(self):
+        offered, fully_returned = self._invoice_for_return(
+            [("row-1", "A", 1), ("row-2", "A", 1)],
+            [("row-1", "A", 1), (None, "A", 1)],
+        )
+
+        self.assertEqual(offered, [])
+        self.assertEqual(fully_returned, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
