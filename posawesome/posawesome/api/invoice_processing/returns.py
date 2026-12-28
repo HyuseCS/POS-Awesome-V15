@@ -363,7 +363,7 @@ def get_invoice_for_return(invoice_name, pos_profile=None, doctype="Sales Invoic
         remaining_qty = remaining_qty_by_row[item.get("name")]
         unlinked_qty = min(remaining_qty, unlinked_qty_by_code[item_code])
         unlinked_qty_by_code[item_code] -= unlinked_qty
-        remaining_qty -= unlinked_qty
+        remaining_qty = flt(remaining_qty - unlinked_qty, 9)
         if remaining_qty > 0:
             filtered_items.append(
                 {

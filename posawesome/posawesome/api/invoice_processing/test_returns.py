@@ -27,7 +27,9 @@ def _load_returns_module():
     frappe_module.db = types.SimpleNamespace(get_value=lambda *args, **kwargs: None)
     frappe_module.get_all = lambda *args, **kwargs: []
     frappe_utils.cint = lambda value: int(value or 0)
-    frappe_utils.flt = lambda value, *_args, **_kwargs: float(value or 0)
+    frappe_utils.flt = lambda value, precision=None: (
+        float(value or 0) if precision is None else round(float(value or 0), precision)
+    )
     frappe_utils.getdate = lambda value: value
     frappe_utils.nowdate = lambda: "2026-09-19"
     sys.modules["frappe"] = frappe_module
@@ -191,6 +193,30 @@ class TestReturnableItems(unittest.TestCase):
                 )
 
                 self.assertEqual(offered, [("row-2", "A", 1)])
+
+    def test_reports_a_full_return_of_a_decimal_quantity_in_parts(self):
+        for sold, parts in ((0.8, (0.2, 0.6)), (0.8, (0.6, 0.2)), (0.3, (0.1, 0.2))):
+            for original_row in ("row-1", None):
+                with self.subTest(sold=sold, parts=parts, original_row=original_row):
+                    offered, fully_returned = self._invoice_for_return(
+                        [("row-1", "A", sold)],
+                        [(original_row, "A", part) for part in parts],
+                    )
+
+                    self.assertEqual(offered, [])
+                    self.assertEqual(fully_returned, 1)
+
+    def test_offers_the_exact_decimal_quantity_of_the_next_line(self):
+        for sold, parts in ((0.8, (0.2, 0.6)), (0.8, (0.6, 0.2)), (0.3, (0.1, 0.2))):
+            for original_row in ("row-1", None):
+                with self.subTest(sold=sold, parts=parts, original_row=original_row):
+                    offered, fully_returned = self._invoice_for_return(
+                        [("row-1", "A", sold), ("row-2", "A", sold)],
+                        [(original_row, "A", part) for part in parts],
+                    )
+
+                    self.assertEqual(offered, [("row-2", "A", sold)])
+                    self.assertEqual(fully_returned, 0)
 
     def test_reports_a_full_return(self):
         offered, fully_returned = self._invoice_for_return(
