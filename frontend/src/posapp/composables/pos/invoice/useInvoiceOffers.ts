@@ -1486,6 +1486,7 @@ export function useInvoiceOffers() {
 		new_item.posa_is_offer = 1;
 		new_item.is_free_item = 1;
 		new_item.posa_row_id = makeid(20);
+		delete new_item.posa_addon_of;
 
 		const conversionRate = conversionFactor;
 		const offerDiscountType = String(offer?.discount_type || "").trim();

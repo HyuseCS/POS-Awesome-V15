@@ -63,4 +63,48 @@ describe("useInvoiceOffers", () => {
 		expect(invoiceStore.grossTotal).toBe(308.75);
 		expect((globalThis as any).flt).toHaveBeenCalled();
 	});
+
+	it("gives a free add-on on its own line, not on the cup of the paid add-on", async () => {
+		const invoiceStore = useInvoiceStore();
+		const offers = useInvoiceOffers();
+		const paidAddon = {
+			...createCartItem(),
+			item_code: "ADD-ON-CHEESE",
+			item_name: "Add-on: Cheese",
+			qty: 3,
+			posa_row_id: "row-addon",
+			posa_addon_of: "row-cup",
+		};
+		invoiceStore.addItems([
+			{ ...createCartItem(), item_code: "FRIES-R-BBQ", qty: 3, posa_row_id: "row-cup" },
+			paidAddon,
+		]);
+
+		await offers.handleUpdateInvoiceOffers([
+			{
+				name: "FREE-ADD-ON",
+				row_id: "offer-free-addon",
+				offer: "Give Product",
+				apply_on: "Item Code",
+				items: JSON.stringify(["row-cup"]),
+				give_item: "ADD-ON-CHEESE",
+				given_qty: 1,
+				discount_type: "Discount Percentage",
+				discount_percentage: 100,
+				offer_applied: true,
+			},
+		]);
+
+		const freeLines = invoiceStore.items.filter((item: any) => item.is_free_item);
+		expect(freeLines).toHaveLength(1);
+		expect(freeLines[0].qty).toBe(1);
+		expect(freeLines[0].posa_addon_of).toBeUndefined();
+		expect(invoiceStore.itemsData.get("row-addon")).toMatchObject({
+			qty: 3,
+			posa_addon_of: "row-cup",
+		});
+
+		invoiceStore.removeItemByRowId("row-cup");
+		expect(invoiceStore.items.map((item: any) => item.is_free_item)).toEqual([1]);
+	});
 });
