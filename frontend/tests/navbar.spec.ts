@@ -91,6 +91,26 @@ describe("Navbar supervisor access", () => {
 		wrapper.unmount();
 	});
 
+	it("loads the cashiers when the server is online after an offline start with no prepared cashiers", async () => {
+		vi.mocked(isOffline).mockReturnValue(true);
+		const wrapper = shallowMount(Navbar, {
+			props: { posProfile: { name: "Main POS" }, serverOnline: false },
+			global: {
+				mocks: { __: (value: string) => value },
+				stubs: { NavbarAppBar: true, NavbarDrawer: true, NavbarMenu: true, NotificationBell: true, StatusIndicator: true, CacheUsageMeter: true, AboutDialog: true, EmployeeSwitchDialog: true, OfflineInvoicesDialog: true, ServerUsageGadget: true, DatabaseUsageGadget: true, VDialog: true, VCard: true, VCardTitle: true, VCardText: true, VSnackbar: true, VBtn: true, VProgressCircular: true },
+			},
+		});
+		const store = useEmployeeStore();
+		await vi.waitFor(() => expect(store.terminalEmployeesLoadStatus).toBe("ready"));
+		expect(store.terminalEmployees).toEqual([]);
+
+		vi.mocked(isOffline).mockReturnValue(false);
+		await wrapper.setProps({ serverOnline: true });
+
+		await vi.waitFor(() => expect(store.terminalEmployees.map((row) => row.user)).toEqual(["cashier@example.com"]));
+		wrapper.unmount();
+	});
+
 	it("shows the dashboard drawer item only for POS supervisors", async () => {
 		const employeeStore = useEmployeeStore();
 		employeeStore.setCurrentCashier({

@@ -326,6 +326,58 @@ describe("itemsStore loadItems", () => {
 		expect(itemServiceMocks.getItemsData).toHaveBeenCalledTimes(1);
 	});
 
+	it("loads the missing catalog when the server comes online after an offline start", async () => {
+		const profile = {
+			name: "POS-OFFLINE-START",
+			warehouse: "Main WH",
+			selling_price_list: "Retail",
+			currency: "PKR",
+			item_groups: [],
+		} as any;
+		const store = useItemsStore();
+
+		offlineMocks.isOffline.mockReturnValue(true);
+		await store.initialize(profile);
+		await store.loadMissingCatalog();
+		expect(itemServiceMocks.getItemsData).not.toHaveBeenCalled();
+
+		offlineMocks.isOffline.mockReturnValue(false);
+		await store.loadMissingCatalog();
+		await store.loadMissingCatalog();
+
+		expect(store.items.map((item) => item.item_code)).toEqual(["ITEM-1"]);
+		expect(itemServiceMocks.getItemsData).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the stored items when the server comes online while the start still reads them", async () => {
+		let finishCount: (_count: number) => void = () => {};
+		offlineMocks.getStoredItemsCountByScope.mockReturnValueOnce(
+			new Promise<number>((resolve) => {
+				finishCount = resolve;
+			}),
+		);
+		offlineMocks.getAllStoredItems.mockResolvedValueOnce([
+			{ item_code: "STORED-1", item_name: "Stored 1" },
+		] as any);
+		offlineMocks.isOffline.mockReturnValue(true);
+		const store = useItemsStore();
+		const start = store.initialize({
+			name: "POS-SLOW-START",
+			warehouse: "Main WH",
+			selling_price_list: "Retail",
+			currency: "PKR",
+			item_groups: [],
+		} as any);
+
+		offlineMocks.isOffline.mockReturnValue(false);
+		const load = store.loadMissingCatalog();
+		finishCount(1);
+		await Promise.all([start, load]);
+
+		expect(store.items.map((item) => item.item_code)).toEqual(["STORED-1"]);
+		expect(itemServiceMocks.getItemsData).not.toHaveBeenCalled();
+	});
+
 	it("does not repeat catalog storage work for transient startup customer contexts", async () => {
 		const store = useItemsStore();
 		const profile = {

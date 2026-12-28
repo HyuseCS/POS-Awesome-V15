@@ -900,6 +900,19 @@ export const useItemsStore = defineStore("items", () => {
 		return operation;
 	};
 
+	const loadMissingCatalog = async () => {
+		await initializationInFlight?.promise.catch(() => undefined);
+		if (
+			!posProfile.value ||
+			itemsLoaded.value ||
+			items.value.length ||
+			isOffline()
+		) {
+			return;
+		}
+		await loadItems();
+	};
+
 	const loadCachedItems = async () => {
 		const cacheRequestToken = requestToken.value;
 		const phase = startStartupPhase("items.indexeddb_read", {
@@ -2185,6 +2198,7 @@ export const useItemsStore = defineStore("items", () => {
 
 		// Actions
 		initialize,
+		loadMissingCatalog,
 		loadItems,
 		loadItemGroups,
 		loadCachedItems,

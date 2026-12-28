@@ -360,6 +360,12 @@ export default {
 			},
 			immediate: true,
 		},
+		serverOnline(online) {
+			const { terminalEmployees, terminalEmployeesLoadStatus } = this.employeeStore;
+			if (online && terminalEmployeesLoadStatus === "ready" && !terminalEmployees.length) {
+				void this.fetchTerminalEmployees();
+			}
+		},
 		offlineStatusState: {
 			handler() {
 				this.syncOfflineStatusSurface();

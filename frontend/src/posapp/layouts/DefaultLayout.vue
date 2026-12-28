@@ -904,6 +904,13 @@ watch(
 	{ immediate: true },
 );
 
+watch(serverOnline, (online) => {
+	if (!online) return;
+	itemsStore.loadMissingCatalog().catch((error) => {
+		console.error("Failed to load the item catalog", error);
+	});
+});
+
 watch(
 	customersLoaded,
 	(loaded) => {
