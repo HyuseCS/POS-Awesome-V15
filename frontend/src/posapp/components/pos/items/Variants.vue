@@ -12,7 +12,6 @@
 						<div v-for="attr in parentItem.attributes" :key="attr.attribute">
 							<v-chip-group
 								v-model="filters[attr.attribute]"
-								selected-class="green--text text--accent-4"
 								column
 								@update:model-value="updateFiltredItems"
 							>
@@ -22,6 +21,7 @@
 									:value="value.attribute_value"
 									variant="outlined"
 									label
+									filter
 								>
 									{{ value.attribute_value }}
 								</v-chip>
@@ -46,7 +46,6 @@
 							</div>
 							<v-chip-group
 								v-model="chosenAddons"
-								selected-class="green--text text--accent-4"
 								column
 								multiple
 							>
@@ -54,7 +53,6 @@
 									v-for="addon in availableAddons"
 									:key="addon.item_code"
 									:value="addon.item_code"
-									class="addon-chip"
 									variant="outlined"
 									label
 									filter
@@ -62,7 +60,7 @@
 									:aria-checked="chosenAddons.includes(addon.item_code)"
 								>
 									{{ addon.item_name }}
-									{{ formatCurrencySafe(addon.price_list_rate ?? addon.rate ?? 0) }}
+									+{{ formatCurrencySafe(addon.price_list_rate ?? addon.rate ?? 0) }}
 									{{ addon.currency || "" }}
 								</v-chip>
 							</v-chip-group>
@@ -515,11 +513,18 @@ export default {
 </script>
 
 <style scoped>
-.v-chip.addon-chip {
+.v-chip-group .v-chip {
 	height: auto;
-	min-height: 32px;
+	min-height: var(--pos-control-height-compact);
+	margin: 5px;
+	padding-block: 4px;
 	white-space: normal;
 	overflow-wrap: anywhere;
+}
+
+.v-chip-group .v-chip:focus-visible {
+	outline: 3px solid var(--pos-focus-ring);
+	outline-offset: 2px;
 }
 
 .variant-card {

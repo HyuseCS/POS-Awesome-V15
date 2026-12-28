@@ -4,6 +4,7 @@ import { defineComponent, h, inject, provide, reactive } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { components as vuetifyComponents, createVuetify } from "vuetify/dist/vuetify.js";
 
 import Variants from "../src/posapp/components/pos/items/Variants.vue";
 import { useItemAddition } from "../src/posapp/composables/pos/items/useItemAddition";
@@ -45,6 +46,7 @@ const addonRow = (code: string, name: string) => ({
 	item_name: name,
 	price_list_rate: 15,
 	rate: 15,
+	currency: "PHP",
 });
 
 const serverAnswer = (
@@ -181,11 +183,12 @@ const pickerComponents = {
 
 const mounted: Array<{ unmount: () => void }> = [];
 
-const mountPicker = () => {
+const mountPicker = (realComponents = {}, plugins: any[] = []) => {
 	const eventBus = { emit: vi.fn() };
 	const picker = mount(Variants as any, {
 		global: {
-			components: pickerComponents,
+			components: { ...pickerComponents, ...realComponents },
+			plugins,
 			directives: { intersect: {} },
 			mocks: { __: (text: string) => text },
 			config: { globalProperties: { eventBus } },
@@ -285,6 +288,43 @@ describe("picker add-on choices", () => {
 	afterEach(() => {
 		mounted.splice(0).forEach((wrapper) => wrapper.unmount());
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it("marks a chosen option chip and a chosen add-on chip, and no other chip", async () => {
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				observe() {}
+				unobserve() {}
+				disconnect() {}
+			},
+		);
+		const { VChip: RealChip, VChipGroup: RealChipGroup } = vuetifyComponents;
+		const { picker } = mountPicker({ "v-chip": RealChip, "v-chip-group": RealChipGroup }, [
+			createVuetify(),
+		]);
+		await openPicker(reactive([templateRow()]) as any[]);
+		const selectedLabels = () =>
+			picker.findAll(".v-chip--selected").map((chip: any) => chip.text());
+		const checkedLabels = () =>
+			chips(picker)
+				.filter((chip: any) => {
+					const mark = chip.find(".v-chip__filter");
+					return mark.exists() && mark.element.style.display !== "none";
+				})
+				.map((chip: any) => chip.text());
+		expect(selectedLabels()).toEqual([]);
+		expect(checkedLabels()).toEqual([]);
+
+		await tap(chipNamed(picker, "BBQ"));
+		expect(selectedLabels()).toEqual(["BBQ"]);
+		expect(checkedLabels()).toEqual(["BBQ"]);
+		expect(chipNamed(picker, "Clear").find(".v-chip__filter").exists()).toBe(false);
+
+		await tap(addonChip(picker, "Add-on: Cheese"));
+		expect(selectedLabels()).toEqual(["BBQ", addonChip(picker, "Add-on: Cheese").text()]);
+		expect(checkedLabels()).toEqual(selectedLabels());
 	});
 
 	it("shows the add-on chips on opening, after BBQ and after Plain", async () => {
@@ -292,7 +332,7 @@ describe("picker add-on choices", () => {
 		await openPicker(reactive([templateRow()]) as any[]);
 
 		expect(addonChipLabels(picker)).toHaveLength(3);
-		expect(addonChip(picker, "Add-on: Cheese").text()).toContain("15");
+		expect(addonChip(picker, "Add-on: Cheese").text()).toBe("Add-on: Cheese +15 PHP");
 
 		await tap(chipNamed(picker, "BBQ"));
 		expect(addonChipLabels(picker)).toHaveLength(2);
