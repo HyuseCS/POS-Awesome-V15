@@ -34,6 +34,8 @@ type SupportedSyncProfile = SyncScopedProfile & {
 	currency?: string | null;
 	selling_price_list?: string | null;
 	posa_allow_multi_currency?: boolean;
+	posa_show_template_items?: boolean;
+	posa_hide_variants_items?: boolean;
 	payments?: any[];
 };
 
@@ -96,6 +98,8 @@ export function buildOfflineSyncProfile(
 		currency: profile.currency || null,
 		selling_price_list: profile.selling_price_list || null,
 		posa_allow_multi_currency: !!profile.posa_allow_multi_currency,
+		posa_show_template_items: !!profile.posa_show_template_items,
+		posa_hide_variants_items: !!profile.posa_hide_variants_items,
 		payments: Array.isArray(profile.payments) ? profile.payments : [],
 	};
 }

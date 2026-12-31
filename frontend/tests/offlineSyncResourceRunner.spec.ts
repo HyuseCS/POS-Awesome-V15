@@ -128,6 +128,8 @@ describe("offline sync resource runner", () => {
 				modified: "2026-04-09T10:00:00",
 				selling_price_list: "Retail",
 				posa_allow_multi_currency: 1,
+				posa_show_template_items: 1,
+				posa_hide_variants_items: 1,
 				payments: [{ mode_of_payment: "Cash" }],
 			}),
 		).toEqual({
@@ -138,6 +140,8 @@ describe("offline sync resource runner", () => {
 			currency: null,
 			selling_price_list: "Retail",
 			posa_allow_multi_currency: true,
+			posa_show_template_items: true,
+			posa_hide_variants_items: true,
 			payments: [{ mode_of_payment: "Cash" }],
 		});
 	});
