@@ -1,4 +1,5 @@
 import { toCompanyCurrency } from "../../../../utils/erpnextCurrency";
+import { withRequestTimeout } from "../../../../utils/requestTimeout";
 
 declare const __: (_text: string, _args?: any[]) => string;
 declare const frappe: any;
@@ -252,15 +253,19 @@ export function useItemCreation() {
 		// Fetch variants on each opening
 		variantsLoading = true;
 		try {
-			const res = await frappe.call({
-				method: "posawesome.posawesome.api.items.get_item_variants",
-				args: {
-					pos_profile: JSON.stringify(pos_profile),
-					parent_item_code: item.item_code,
-					price_list: active_price_list,
-					customer: customer,
-				},
-			});
+			const res: any = await withRequestTimeout(
+				frappe.call({
+					method: "posawesome.posawesome.api.items.get_item_variants",
+					args: {
+						pos_profile: JSON.stringify(pos_profile),
+						parent_item_code: item.item_code,
+						price_list: active_price_list,
+						customer: customer,
+					},
+				}),
+				variants.length ? 5_000 : 20_000,
+				"Timed out loading the variants.",
+			);
 			const fetched = res.message?.variants || res.message;
 			if (fetched?.length) {
 				variants = fetched;

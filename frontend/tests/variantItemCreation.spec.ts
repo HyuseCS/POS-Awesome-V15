@@ -200,6 +200,34 @@ describe("picker variants on each opening", () => {
 		},
 	);
 
+	it.each([
+		{ loaded: [LARGE_BBQ], limit: 5_000 },
+		{ loaded: [], limit: 20_000 },
+	])("opens after $limit ms when the server gives no answer, with the loaded variants $loaded", async ({ loaded, limit }) => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const server = fakeServer((call) =>
+			call === 1 ? new Promise(() => {}) : Promise.resolve({ message: copyOf(serverAnswer) }),
+		);
+		(globalThis as any).frappe.call = server;
+		const openVariants = vi.spyOn(useUIStore(), "openVariants");
+		const items = reactive([
+			templateRow(),
+			...loaded.map((item_code) => ({ item_code, variant_of: TEMPLATE })),
+		]);
+
+		void openPicker(items);
+		await vi.advanceTimersByTimeAsync(limit - 1);
+		expect(openVariants).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(openVariants).toHaveBeenCalledTimes(1);
+		expect(openVariants.mock.calls[0][0].items.map((item: any) => item.item_code)).toEqual(loaded);
+
+		await openPicker(items);
+		expect(openVariants.mock.calls[1][0].attrsMeta).toEqual(serverAnswer.attributes_meta);
+		vi.useRealTimers();
+	});
+
 	it("ignores a tap while a server call runs, and opens again after that call ends", async () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		let answerFirstCall = () => {};
