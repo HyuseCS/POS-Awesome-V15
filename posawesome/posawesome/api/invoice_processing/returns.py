@@ -452,10 +452,14 @@ def validate_return_items(original_invoice_name, return_items, doctype="Sales In
             if item.item_code in original_item_qty:
                 original_item_qty[item.item_code] -= abs(flt(item.qty or 0))
 
+    return_qty_by_code = defaultdict(float)
     for item in return_items:
         item_code = item.get("item_code")
-        return_qty = abs(item.get("qty", 0))
-        if item_code in original_item_qty and return_qty > original_item_qty[item_code]:
+        return_qty_by_code[item_code] += abs(flt(item.get("qty") or 0))
+        if (
+            item_code in original_item_qty
+            and flt(return_qty_by_code[item_code] - original_item_qty[item_code], 9) > 0
+        ):
             return {
                 "valid": False,
                 "message": _("You are trying to return more quantity for item {0} than was sold.").format(

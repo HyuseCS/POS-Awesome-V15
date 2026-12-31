@@ -228,5 +228,45 @@ class TestReturnableItems(unittest.TestCase):
         self.assertEqual(fully_returned, 1)
 
 
+class TestReturnQuantityCheck(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.returns = _load_returns_module()
+
+    def _is_valid(self, sold, already_returned, return_lines):
+        rows_by_parent = {"SINV-0001": sold, "RET-0001": already_returned}
+
+        def fake_get_all(doctype, filters, fields):
+            if doctype == "Sales Invoice":
+                self.assertEqual(filters, {"return_against": "SINV-0001", "docstatus": 1, "is_return": 1})
+                return [FakeRow(name="RET-0001")] if already_returned else []
+            self.assertEqual(doctype, "Sales Invoice Item")
+            parent = filters["parent"]
+            parents = parent[1] if isinstance(parent, list) else [parent]
+            return [FakeRow(item_code=code, qty=qty) for name in parents for code, qty in rows_by_parent[name]]
+
+        frappe = self.returns.frappe
+        frappe.get_meta = lambda _doctype: types.SimpleNamespace(
+            get_field=lambda _fieldname: types.SimpleNamespace(options="Sales Invoice Item")
+        )
+        frappe.get_all = fake_get_all
+        lines = [{"item_code": code, "qty": qty} for code, qty in return_lines]
+        return self.returns.validate_return_items("SINV-0001", lines)["valid"]
+
+    def test_refuses_lines_that_are_together_more_than_the_sold_quantity(self):
+        sold = [("CUP", 1), ("ADDON", 1), ("LARGE", 1)]
+        self.assertFalse(self._is_valid(sold, [], [("CUP", -1), ("ADDON", -1), ("CUP", -1), ("ADDON", -1)]))
+        self.assertFalse(self._is_valid([("CUP", 3)], [("CUP", -1)], [("CUP", -1), ("CUP", -2)]))
+
+    def test_accepts_lines_up_to_the_quantity_that_is_left(self):
+        self.assertTrue(self._is_valid([("CUP", 1), ("CUP", 1)], [], [("CUP", -1), ("CUP", -1)]))
+        self.assertTrue(self._is_valid([("CUP", 3)], [("CUP", -1)], [("CUP", -1), ("CUP", -1)]))
+        self.assertTrue(self._is_valid([("LOOSE", 0.3)], [], [("LOOSE", -0.1), ("LOOSE", -0.2)]))
+        self.assertTrue(self._is_valid([("LOOSE", 0.8)], [("LOOSE", -0.2)], [("LOOSE", -0.6)]))
+
+    def test_refuses_one_line_above_the_sold_quantity(self):
+        self.assertFalse(self._is_valid([("CUP", 1)], [], [("CUP", -2)]))
+
+
 if __name__ == "__main__":
     unittest.main()
