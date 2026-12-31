@@ -43,6 +43,7 @@ import {
 	startStartupPhase,
 	traceStartupEvent,
 } from "../utils/startupTrace";
+import { OFFLINE_LOCK_PREFIX } from "../utils/offlineLock";
 import { buildPosWorkerUrl } from "../posapp/utils/workerUrl";
 
 type AnyRecord = Record<string, any>;
@@ -1374,7 +1375,10 @@ export async function clearAllCache() {
 
 	if (typeof localStorage !== "undefined") {
 		Object.keys(localStorage).forEach((key) => {
-			if (key.startsWith("posa_")) {
+			if (
+				key.startsWith("posa_") &&
+				!key.startsWith(OFFLINE_LOCK_PREFIX)
+			) {
 				localStorage.removeItem(key);
 			}
 		});

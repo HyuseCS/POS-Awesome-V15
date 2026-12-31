@@ -49,6 +49,8 @@ export const useEmployeeStore = defineStore("employee", () => {
 	const terminalStateLoaded = ref(false);
 	const terminalLockPending = ref(false);
 	const invoiceUnlockPending = ref(false);
+	const pinCheckRunning = ref(false);
+	const lockPressCount = ref(0);
 	const terminalEmployeesLoadStatus =
 		ref<TerminalEmployeesLoadStatus>("idle");
 	const terminalEmployeesLoadError = ref("");
@@ -115,6 +117,9 @@ export const useEmployeeStore = defineStore("employee", () => {
 		const canReuseLoadedEmployees =
 			terminalEmployeesProfile.value === nextProfileName &&
 			terminalEmployees.value.length > 0;
+		if (terminalEmployeesProfile.value !== nextProfileName) {
+			terminalLockPending.value = false;
+		}
 		terminalEmployeesProfile.value = nextProfileName;
 		terminalEmployeesLoadStatus.value = "loading";
 		terminalEmployeesLoadError.value = "";
@@ -297,6 +302,7 @@ export const useEmployeeStore = defineStore("employee", () => {
 		});
 		offlineCashierToken.value = cashier.token;
 		cashierVerifiedOffline.value = true;
+		terminalLockPending.value = false;
 		lockDialogOpen.value = false;
 		switchDialogOpen.value = false;
 		terminalStateLoaded.value = true;
@@ -315,6 +321,8 @@ export const useEmployeeStore = defineStore("employee", () => {
 		terminalStateLoaded,
 		terminalLockPending,
 		invoiceUnlockPending,
+		pinCheckRunning,
+		lockPressCount,
 		terminalEmployeesLoadStatus,
 		terminalEmployeesLoadError,
 		terminalEmployeesProfile,

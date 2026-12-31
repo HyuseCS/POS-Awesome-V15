@@ -348,7 +348,7 @@ const employeeStore = useEmployeeStore();
 const uiStore = useUIStore();
 const invoiceStore = useInvoiceStore();
 const toastStore = useToastStore();
-const emit = defineEmits(["retry-load"]);
+const emit = defineEmits(["retry-load", "lock"]);
 const {
 	terminalEmployees,
 	currentCashier,
@@ -357,12 +357,12 @@ const {
 	terminalEmployeesLoadStatus,
 	terminalEmployeesLoadError,
 	invoiceUnlockPending,
+	pinCheckRunning: isSubmitting,
 } = storeToRefs(employeeStore);
 const selectedUser = ref("");
 const cashierPin = ref("");
 const confirmPin = ref("");
 const pinError = ref("");
-const isSubmitting = ref(false);
 const showPin = ref(false);
 const posProfileName = computed(
 	() => uiStore.posProfile?.name || window.frappe?.boot?.pos_profile?.name || "",
@@ -497,6 +497,19 @@ const verifySelection = async () => {
 	const creatingPin = isFirstPin.value;
 	const cashier = selectedCashier.value;
 	const pin = cashierPin.value.trim();
+	const profileName = posProfileName.value;
+	const lockPresses = employeeStore.lockPressCount;
+	const requireSameTerminal = () => {
+		if (posProfileName.value !== profileName) {
+			cashierPin.value = "";
+			throw new Error(__("The POS Profile changed. Enter the PIN again."));
+		}
+		if (employeeStore.lockPressCount !== lockPresses) {
+			emit("lock");
+			cashierPin.value = "";
+			throw new Error(__("The POS was locked. Enter the PIN again."));
+		}
+	};
 
 	try {
 		if (
@@ -512,11 +525,12 @@ const verifySelection = async () => {
 		if (isOffline()) {
 			if (creatingPin) throw new Error(__("Connect to the server to create your first PIN."));
 			const cashier = await unlockOfflineCashier(
-				posProfileName.value,
+				profileName,
 				selectedCashier.value.user,
 				cashierPin.value.trim(),
 			);
 			if (currentCashier.value?.user && uiStore.posOpeningShift?.name) await saveHandover(cashier.user);
+			requireSameTerminal();
 			employeeStore.applyOfflineCashier(cashier);
 			return null;
 		}
@@ -525,7 +539,7 @@ const verifySelection = async () => {
 				? "posawesome.posawesome.api.employees.save_cashier_pin"
 				: "posawesome.posawesome.api.employees.verify_terminal_employee_pin",
 			args: {
-				pos_profile: posProfileName.value,
+				pos_profile: profileName,
 				user: cashier.user,
 				...(creatingPin ? { new_pin: pin } : { pin }),
 			},
@@ -548,11 +562,11 @@ const verifySelection = async () => {
 		}
 		if (currentCashier.value?.user && uiStore.posOpeningShift?.name)
 			await saveHandover(verifiedCashier.user);
-		if (loadOfflineCashiers(posProfileName.value).some((row) => row.user === verifiedCashier.user)) {
+		if (loadOfflineCashiers(profileName).some((row) => row.user === verifiedCashier.user)) {
 			try {
 				verifiedCashier.offlineToken = (
 					await unlockOfflineCashier(
-						posProfileName.value,
+						profileName,
 						verifiedCashier.user,
 						pin,
 					)
@@ -561,6 +575,7 @@ const verifySelection = async () => {
 				console.warn("Offline cashier access is not ready", error);
 			}
 		}
+		requireSameTerminal();
 		return verifiedCashier;
 	} catch (error) {
 		pinError.value = normalizeErrorMessage(error);

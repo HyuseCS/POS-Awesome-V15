@@ -1,3 +1,5 @@
+import { OFFLINE_LOCK_PREFIX } from "./offlineLock";
+
 const DEFAULT_INDEXED_DB_NAMES = ["posawesome_offline"];
 
 async function delay(ms: number) {
@@ -10,9 +12,9 @@ export async function clearLocalStorage(keys: string[] = []) {
 		if (keys.length) {
 			keys.forEach((k) => localStorage.removeItem(k));
 		} else {
-			Object.keys(localStorage).forEach((key) =>
-				localStorage.removeItem(key),
-			);
+			Object.keys(localStorage)
+				.filter((key) => !key.startsWith(OFFLINE_LOCK_PREFIX))
+				.forEach((key) => localStorage.removeItem(key));
 		}
 		console.log(
 			"[ClearAllCaches] localStorage cleared",

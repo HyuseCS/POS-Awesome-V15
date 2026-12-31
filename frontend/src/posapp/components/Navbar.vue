@@ -114,7 +114,7 @@
 
 		<!-- Use the modular AboutDialog component -->
 		<AboutDialog v-model="showAboutDialog" />
-		<EmployeeSwitchDialog @retry-load="fetchTerminalEmployees" />
+		<EmployeeSwitchDialog @retry-load="fetchTerminalEmployees" @lock="lockPosScreen" />
 
 		<!-- Keep existing dialogs -->
 		<v-dialog v-model="isFrozen" persistent max-width="290">
@@ -170,6 +170,7 @@ import posLogo from "./pos/pos.png";
 import { POS_BRAND_NAME } from "../config/branding";
 import { forceClearAllCache } from "../../offline/index";
 import { clearAllCaches } from "../../utils/clearAllCaches";
+import { OFFLINE_LOCK_PREFIX } from "../../utils/offlineLock";
 import { isOffline } from "../../offline/index";
 import { cacheOfflineCashiers, loadOfflineCashiers } from "../utils/offlineCashier";
 import { useRtl } from "../composables/core/useRtl";
@@ -180,6 +181,7 @@ import { finishStartupPhase, startStartupPhase } from "../../utils/startupTrace"
 import { loadCachedTerminalEmployees, saveCachedTerminalEmployees } from "../utils/terminalEmployeeCache";
 
 const TERMINAL_SECURITY_REQUEST_TIMEOUT_MS = 20_000;
+const offlineLockKey = (profileName) => `${OFFLINE_LOCK_PREFIX}${encodeURIComponent(profileName)}`;
 
 const ServerUsageGadget = defineAsyncComponent(() => import("./navbar/ServerUsageGadget.vue"));
 const DatabaseUsageGadget = defineAsyncComponent(() => import("./navbar/DatabaseUsageGadget.vue"));
@@ -361,8 +363,9 @@ export default {
 			immediate: true,
 		},
 		serverOnline(online) {
-			const { currentCashier, terminalEmployeesLoadStatus } = this.employeeStore;
-			if (online && terminalEmployeesLoadStatus === "ready" && !currentCashier) {
+			const { currentCashier, terminalEmployeesLoadStatus, terminalLockPending } = this.employeeStore;
+			if (online && terminalLockPending) this.scheduleTerminalLockRetry(0);
+			if (online && terminalEmployeesLoadStatus !== "loading" && !currentCashier) {
 				void this.fetchTerminalEmployees();
 			}
 		},
@@ -374,8 +377,12 @@ export default {
 			immediate: true,
 		},
 		currentCashier: {
-			handler() {
+			handler(cashier) {
 				this.updateNavigationItems();
+				const { isLocked, cashierVerifiedOffline } = this.employeeStore;
+				if (cashier && !isLocked) {
+					this.storeOfflineLock(this.posProfileName, cashierVerifiedOffline && cashier.user);
+				}
 			},
 			deep: true,
 		},
@@ -660,6 +667,7 @@ export default {
 
 			if (employeesResult.status === "fulfilled" && Array.isArray(employeesResult.value?.message)) {
 				this.employeeStore.completeTerminalEmployeesLoad(profileName, employeesResult.value.message);
+				this.employeeStore.ensureCurrentCashier();
 				saveCachedTerminalEmployees(sessionUser, profileName, employeesResult.value.message);
 				try {
 					cacheOfflineCashiers(profileName, employeesResult.value.message);
@@ -686,15 +694,25 @@ export default {
 				return;
 			}
 
-			if (stateResult.status === "fulfilled") {
+			if (this.employeeStore.terminalStateLoaded) {
+				if (!this.employeeStore.currentCashier) this.employeeStore.lockTerminal();
+			} else if (stateResult.status === "fulfilled") {
+				if (this.hasOfflineLock(profileName, stateResult.value?.message?.active_cashier)) {
+					this.employeeStore.markTerminalLockPending();
+				}
 				if (this.employeeStore.terminalLockPending && stateResult.value?.message?.locked !== true) {
-					this.scheduleTerminalLockRetry();
+					this.scheduleTerminalLockRetry(0);
 				} else {
 					this.employeeStore.applyTerminalState(stateResult.value?.message);
+					this.storeOfflineLock(profileName, false);
 				}
 			} else {
 				console.error("Failed to load authoritative terminal state", stateResult.reason);
 				this.employeeStore.applyTerminalState(null);
+				if (this.hasOfflineLock(profileName)) {
+					this.employeeStore.markTerminalLockPending();
+					this.scheduleTerminalLockRetry();
+				}
 			}
 			finishStartupPhase(
 				phase,
@@ -721,6 +739,7 @@ export default {
 				if (message?.type !== "lock-intent" || message?.posProfile !== this.posProfile?.name) {
 					return;
 				}
+				this.employeeStore.lockPressCount += 1;
 				this.employeeStore.markTerminalLockPending();
 				this.scheduleTerminalLockRetry(0);
 			};
@@ -731,16 +750,38 @@ export default {
 				delay ?? Math.min(1000 * 2 ** Math.min(this.terminalLockRetryAttempt, 5), 30000);
 			this.terminalLockRetryHandle = setTimeout(() => {
 				this.terminalLockRetryHandle = null;
-				void this.persistTerminalLock();
+				if (!this.employeeStore.terminalLockPending) return;
+				if (this.employeeStore.pinCheckRunning) this.scheduleTerminalLockRetry();
+				else void this.persistTerminalLock();
 			}, retryDelay);
 		},
+		hasOfflineLock(profileName, activeCashier) {
+			try {
+				const mark = localStorage.getItem(offlineLockKey(profileName));
+				return mark !== null && mark !== activeCashier;
+			} catch (error) {
+				console.warn("Unable to read the offline terminal lock", error);
+				return true;
+			}
+		},
+		storeOfflineLock(profileName, mark) {
+			try {
+				if (mark) localStorage.setItem(offlineLockKey(profileName), mark);
+				else localStorage.removeItem(offlineLockKey(profileName));
+			} catch (error) {
+				console.warn("Unable to store the offline terminal lock", error);
+			}
+		},
 		async persistTerminalLock() {
-			if (!this.posProfile?.name) return false;
+			const profileName = this.posProfileName;
+			if (!profileName) return false;
+			this.storeOfflineLock(profileName, true);
 			if (isOffline()) return true;
 			if (this.terminalLockRequestInFlight) {
 				return this.terminalLockRequestInFlight;
 			}
 
+			const lockIsCurrent = () => this.employeeStore.isLocked && profileName === this.posProfileName;
 			this.terminalLockRequestInFlight = (async () => {
 				try {
 					const response = await frappe.call({
@@ -752,11 +793,17 @@ export default {
 					if (response?.message?.locked !== true) {
 						throw new Error("Server did not confirm terminal lock.");
 					}
-					this.employeeStore.applyTerminalState(response.message);
+					if (!lockIsCurrent()) return true;
+					this.employeeStore.applyTerminalState({
+						...response.message,
+						active_cashier: response.message.active_cashier || this.currentCashier?.user,
+					});
+					this.storeOfflineLock(profileName, false);
 					this.terminalLockRetryAttempt = 0;
 					return true;
 				} catch (error) {
 					console.error("Failed to persist terminal lock", error);
+					if (!lockIsCurrent()) return true;
 					this.employeeStore.markTerminalLockPending();
 					this.terminalLockRetryAttempt += 1;
 					this.scheduleTerminalLockRetry();
@@ -768,6 +815,7 @@ export default {
 			return this.terminalLockRequestInFlight;
 		},
 		async lockPosScreen() {
+			this.employeeStore.lockPressCount += 1;
 			this.employeeStore.markTerminalLockPending();
 			this.terminalSecurityChannel?.postMessage?.({
 				type: "lock-intent",
